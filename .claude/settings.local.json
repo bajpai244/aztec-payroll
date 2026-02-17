@@ -3,7 +3,14 @@
     "allow": [
       "Bash(npx sv create:*)",
       "Bash(npm install:*)",
-      "Bash(npm run build:*)"
+      "Bash(npm run build:*)",
+      "Bash(lsof:*)",
+      "Bash(xargs kill:*)",
+      "Bash(git -C /Users/harshbajpai/Desktop/Projects/aztec-projects/aztec-payroll log --oneline -10)",
+      "Bash(npx tsx:*)",
+      "Bash(npm run deploy-token:*)",
+      "Bash(npm run mint-tokens:*)",
+      "Bash(npm run generate-link:*)"
     ]
   }
 }

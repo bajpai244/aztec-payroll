@@ -3,7 +3,7 @@ import { Fr } from "@aztec/aztec.js/fields";
 import { AztecAddress } from "@aztec/aztec.js/addresses";
 import { TestWallet } from "@aztec/test-wallet/server";
 import { getInitialTestAccountsData } from "@aztec/accounts/testing";
-import { TokenContract } from "@defi-wonderland/aztec-standards/artifacts/Token.js";
+import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/artifacts/Token.js";
 import { AZTEC_NODE_URL } from "./config.js";
 
 /**
@@ -62,11 +62,19 @@ export async function deployToken(
 
 /**
  * Load an already-deployed token contract by address.
+ * Fetches the contract instance from the node and registers it with the PXE
+ * so that private function calls (e.g. transfer_public_to_private) work.
  */
 export async function loadToken(
   wallet: TestWallet,
   tokenAddress: AztecAddress
 ): Promise<TokenContract> {
+  const node = createAztecNodeClient(AZTEC_NODE_URL);
+  const instance = await node.getContract(tokenAddress);
+  if (!instance) {
+    throw new Error(`Token contract not found on node at ${tokenAddress}`);
+  }
+  await wallet.registerContract(instance, TokenContractArtifact);
   return TokenContract.at(tokenAddress, wallet);
 }
 
@@ -80,6 +88,21 @@ export async function mintPublic(
   amount: bigint
 ): Promise<void> {
   await token.methods.mint_to_public(to, amount).send({ from: minter }).wait();
+}
+
+/**
+ * Transfer tokens from a public balance to a private balance (shielding).
+ */
+export async function transferPublicToPrivate(
+  token: TokenContract,
+  from: AztecAddress,
+  to: AztecAddress,
+  amount: bigint
+): Promise<void> {
+  await token.methods
+    .transfer_public_to_private(from, to, amount, 0n)
+    .send({ from })
+    .wait();
 }
 
 /**
