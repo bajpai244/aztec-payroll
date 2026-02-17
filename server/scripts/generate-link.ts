@@ -2,9 +2,6 @@
 /**
  * Generate a claimable payment link (compatible with aztec-pay's /claim page).
  *
- * Transfers tokens from the server's public balance to an ephemeral account's
- * private balance, then prints a link that can be opened in aztec-pay to claim.
- *
  * Prerequisites:
  *   - Aztec sandbox running at http://localhost:8080 (or set AZTEC_NODE_URL)
  *   - deployment.json exists (run deploy-token first)
@@ -27,15 +24,13 @@ import {
   getServerWallet,
   loadToken,
   balancePublic,
-  transferPublicToPrivate,
+  generatePaymentLink,
   AztecAddress,
-  Fr,
 } from "../src/aztec.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEPLOYMENT_PATH = path.resolve(__dirname, "../deployment.json");
 const DECIMALS = 6;
-const CLAIM_BASE_URL = process.env.CLAIM_BASE_URL || "http://localhost:5173";
 
 function parseArgs(): { amount: number; message: string } {
   const args = process.argv.slice(2);
@@ -106,33 +101,11 @@ async function main() {
 
   console.log(`Balance:        ${Number(balance) / 10 ** DECIMALS} USDC`);
 
-  // 4. Create ephemeral account
-  console.log("\nCreating ephemeral account...");
-  const ephemeralSecret = Fr.random();
-  const ephemeralSalt = Fr.random();
-  const ephemeralAccount = await wallet.createSchnorrAccount(ephemeralSecret, ephemeralSalt);
-  console.log(`Ephemeral addr: ${ephemeralAccount.address}`);
+  // 4. Generate payment link
+  console.log(`\nGenerating payment link for ${amount} USDC...`);
+  const link = await generatePaymentLink(wallet, token, serverAccount, amount, message);
 
-  // 5. Transfer public -> private (shield to ephemeral)
-  console.log(`Transferring ${amount} USDC to ephemeral account (public -> private)...`);
-  await transferPublicToPrivate(token, serverAccount, ephemeralAccount.address, rawAmount);
-  console.log("Transfer complete.");
-
-  // 6. Build link data (matching aztec-pay's format exactly)
-  const linkData = {
-    secret: ephemeralSecret.toString(),
-    salt: ephemeralSalt.toString(),
-    ephemeralAddress: ephemeralAccount.address.toString(),
-    senderAddress: serverAccount.toString(),
-    amount: amount.toString(),
-    message: message || "",
-    tokenAddress: tokenAddress.toString(),
-  };
-
-  const encoded = Buffer.from(JSON.stringify(linkData)).toString("base64");
-  const link = `${CLAIM_BASE_URL}/claim?data=${encoded}`;
-
-  // 7. Print result
+  // 5. Print result
   console.log("\n" + "=".repeat(60));
   console.log("Claimable link generated!");
   console.log("=".repeat(60));

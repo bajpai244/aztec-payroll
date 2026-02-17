@@ -8,7 +8,7 @@ export interface Invoice {
 	amount: number;
 	description: string;
 	date: string;
-	status: 'pending' | 'approved' | 'rejected';
+	status: 'pending' | 'approved' | 'rejected' | 'paid';
 	created_at: string;
 	employee_name?: string;
 	employee_email?: string;
@@ -26,6 +26,7 @@ function authHeaders(): Record<string, string> {
 
 export const invoices = writable<Invoice[]>([]);
 export const invoiceLoading = writable(false);
+export const paying = writable(false);
 
 export async function fetchInvoices() {
 	invoiceLoading.set(true);
@@ -72,5 +73,30 @@ export async function rejectInvoice(id: string) {
 		invoices.update((list) =>
 			list.map((inv) => (inv.id === id ? { ...inv, status: 'rejected' as const } : inv))
 		);
+	}
+}
+
+export async function payApprovedInvoices() {
+	paying.set(true);
+	try {
+		const res = await fetch(`${API}/pay-approved`, {
+			method: 'POST',
+			headers: authHeaders()
+		});
+		if (res.ok) {
+			const data = await res.json();
+			for (const r of data.results) {
+				console.log(`[AztecPay] ${r.employeeName} — $${r.amount} — ${r.link}`);
+			}
+			// Refresh invoices to reflect 'paid' status
+			await fetchInvoices();
+		} else {
+			const err = await res.json().catch(() => ({ error: 'Unknown error' }));
+			console.error('[AztecPay] Payment failed:', err.error);
+		}
+	} catch (e) {
+		console.error('[AztecPay] Payment failed:', e);
+	} finally {
+		paying.set(false);
 	}
 }

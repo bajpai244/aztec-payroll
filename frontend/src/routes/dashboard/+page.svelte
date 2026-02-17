@@ -7,8 +7,19 @@
 		invoiceLoading,
 		fetchInvoices,
 		approveInvoice,
-		rejectInvoice
+		rejectInvoice,
+		payApprovedInvoices,
+		paying
 	} from '$lib/stores/invoices';
+	import { serverBalance, balanceLoading, balanceError, fetchBalance } from '$lib/stores/balance';
+
+	let approvedInvoices = $derived($invoices.filter((i) => i.status === 'approved'));
+	let approvedTotal = $derived(approvedInvoices.reduce((sum, i) => sum + i.amount, 0));
+
+	async function handlePayAll() {
+		await payApprovedInvoices();
+		fetchBalance();
+	}
 
 	// Redirect if not logged in or not admin
 	$effect(() => {
@@ -23,6 +34,7 @@
 	$effect(() => {
 		fetchEmployees();
 		fetchInvoices();
+		fetchBalance();
 	});
 
 	function formatCurrency(amount: number): string {
@@ -52,6 +64,44 @@
 	</header>
 
 	<main>
+		<!-- Server Balance -->
+		<section class="balance-section">
+			<div class="balance-card">
+				<span class="balance-label">Server USDC Balance</span>
+				{#if $balanceLoading}
+					<span class="balance-value loading">Loading...</span>
+				{:else if $balanceError}
+					<span class="balance-value error">{$balanceError}</span>
+				{:else if $serverBalance !== null}
+					<span class="balance-value">{formatCurrency($serverBalance)}</span>
+				{:else}
+					<span class="balance-value muted">--</span>
+				{/if}
+			</div>
+		</section>
+
+		<!-- Approved Payroll -->
+		{#if approvedInvoices.length > 0}
+			<section class="payroll-section">
+				<div class="payroll-card">
+					<div class="payroll-info">
+						<span class="payroll-label">Approved Payroll</span>
+						<span class="payroll-detail">
+							{approvedInvoices.length} invoice{approvedInvoices.length !== 1 ? 's' : ''} totalling
+							<strong>{formatCurrency(approvedTotal)}</strong>
+						</span>
+					</div>
+					<button
+						class="btn-pay"
+						onclick={handlePayAll}
+						disabled={$paying}
+					>
+						{$paying ? 'Paying...' : 'Pay All'}
+					</button>
+				</div>
+			</section>
+		{/if}
+
 		<!-- Team Members -->
 		<section>
 			<div class="section-header">
@@ -317,6 +367,11 @@
 		color: var(--danger);
 	}
 
+	.status-paid {
+		background: rgba(108, 92, 231, 0.15);
+		color: var(--accent);
+	}
+
 	.actions-cell {
 		display: flex;
 		gap: 0.4rem;
@@ -349,6 +404,101 @@
 
 	.btn-reject:hover {
 		background: rgba(231, 76, 92, 0.25);
+	}
+
+	.payroll-section {
+		margin-bottom: 2rem;
+	}
+
+	.payroll-card {
+		background: var(--bg-card);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		padding: 1.25rem 1.5rem;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.payroll-info {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+	}
+
+	.payroll-label {
+		font-size: 0.85rem;
+		color: var(--text-muted);
+		font-weight: 500;
+	}
+
+	.payroll-detail {
+		font-size: 0.9rem;
+		color: var(--text);
+	}
+
+	.payroll-detail strong {
+		color: var(--success);
+	}
+
+	.btn-pay {
+		background: var(--accent);
+		color: white;
+		border: none;
+		padding: 0.5rem 1.25rem;
+		border-radius: var(--radius);
+		font-size: 0.85rem;
+		font-weight: 600;
+		cursor: pointer;
+	}
+
+	.btn-pay:hover:not(:disabled) {
+		background: var(--accent-hover);
+	}
+
+	.btn-pay:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
+	}
+
+	.balance-section {
+		margin-bottom: 2rem;
+	}
+
+	.balance-card {
+		background: var(--bg-card);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		padding: 1.25rem 1.5rem;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.balance-label {
+		font-size: 0.85rem;
+		color: var(--text-muted);
+		font-weight: 500;
+	}
+
+	.balance-value {
+		font-size: 1.5rem;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+		color: var(--success);
+	}
+
+	.balance-value.loading,
+	.balance-value.muted {
+		color: var(--text-muted);
+		font-size: 0.9rem;
+		font-weight: 400;
+	}
+
+	.balance-value.error {
+		color: var(--danger);
+		font-size: 0.85rem;
+		font-weight: 400;
 	}
 
 	@media (max-width: 640px) {

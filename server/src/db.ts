@@ -39,7 +39,7 @@ db.exec(`
     amount      REAL    NOT NULL,
     description TEXT    NOT NULL,
     date        TEXT    NOT NULL,
-    status      TEXT    NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+    status      TEXT    NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected', 'paid')),
     created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
   );
 `);
@@ -73,7 +73,7 @@ export interface Invoice {
   amount: number;
   description: string;
   date: string;
-  status: 'pending' | 'approved' | 'rejected';
+  status: 'pending' | 'approved' | 'rejected' | 'paid';
   created_at: string;
   employee_name?: string;
   employee_email?: string;
@@ -122,6 +122,13 @@ const stmts = {
   ),
   getInvoiceById: db.prepare('SELECT * FROM invoices WHERE id = ?'),
   updateInvoiceStatus: db.prepare('UPDATE invoices SET status = ? WHERE id = ?'),
+  getApprovedInvoicesByOrg: db.prepare(`
+    SELECT i.*, u.name AS employee_name, u.email AS employee_email
+    FROM invoices i
+    JOIN users u ON u.id = i.employee_id
+    WHERE i.org_id = ? AND i.status = 'approved'
+    ORDER BY i.created_at ASC
+  `),
 };
 
 // --- Password Hashing ---
@@ -212,7 +219,11 @@ export function getInvoiceById(id: string): Invoice | undefined {
   return stmts.getInvoiceById.get(id) as Invoice | undefined;
 }
 
-export function setInvoiceStatus(id: string, status: 'approved' | 'rejected'): boolean {
+export function getApprovedInvoicesByOrg(orgId: number): Invoice[] {
+  return stmts.getApprovedInvoicesByOrg.all(orgId) as Invoice[];
+}
+
+export function setInvoiceStatus(id: string, status: 'approved' | 'rejected' | 'paid'): boolean {
   const result = stmts.updateInvoiceStatus.run(status, id);
   return result.changes > 0;
 }

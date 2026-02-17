@@ -1,5 +1,8 @@
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   getUserByEmail,
   getUserById,
@@ -14,8 +17,63 @@ import {
   getInvoicesByEmployee,
   getInvoiceById,
   setInvoiceStatus,
+  getApprovedInvoicesByOrg,
   type UserRow,
 } from './db.js';
+import {
+  connectToNode,
+  getServerWallet,
+  loadToken,
+  balancePublic,
+  generatePaymentLink,
+  AztecAddress,
+  type TestWallet,
+  type TokenContract,
+} from './aztec.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEPLOYMENT_PATH = path.resolve(__dirname, '..', 'deployment.json');
+
+// --- Lazy Aztec connection (initialized on first balance request) ---
+
+let aztecWallet: TestWallet | null = null;
+let aztecToken: TokenContract | null = null;
+let aztecServerAccount: AztecAddress | null = null;
+let aztecInitPromise: Promise<void> | null = null;
+
+function loadDeployment(): { tokenAddress: string; serverAccount: string } | null {
+  try {
+    return JSON.parse(readFileSync(DEPLOYMENT_PATH, 'utf-8'));
+  } catch {
+    return null;
+  }
+}
+
+async function ensureAztec(): Promise<boolean> {
+  if (aztecToken && aztecWallet && aztecServerAccount) return true;
+
+  if (aztecInitPromise) {
+    await aztecInitPromise;
+    return !!(aztecToken && aztecWallet && aztecServerAccount);
+  }
+
+  aztecInitPromise = (async () => {
+    const deployment = loadDeployment();
+    if (!deployment) return;
+
+    const node = await connectToNode();
+    const { wallet, serverAccount } = await getServerWallet(node);
+    const tokenAddress = AztecAddress.fromString(deployment.tokenAddress);
+    const token = await loadToken(wallet, tokenAddress);
+
+    aztecWallet = wallet;
+    aztecToken = token;
+    aztecServerAccount = AztecAddress.fromString(deployment.serverAccount);
+  })();
+
+  await aztecInitPromise;
+  return !!(aztecToken && aztecWallet && aztecServerAccount);
+}
 
 const PORT = 3002;
 const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
@@ -188,6 +246,57 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  // POST /api/invoices/pay-approved
+  if (method === 'POST' && url === '/api/invoices/pay-approved') {
+    const user = getAuthUser(req, res);
+    if (!user) return;
+    if (user.role !== 'admin') {
+      json(res, 403, { error: 'Forbidden' });
+      return;
+    }
+    try {
+      const ready = await ensureAztec();
+      if (!ready) {
+        json(res, 503, { error: 'Aztec not configured — run deploy-token first' });
+        return;
+      }
+      const approved = getApprovedInvoicesByOrg(user.org_id);
+      if (approved.length === 0) {
+        json(res, 400, { error: 'No approved invoices to pay' });
+        return;
+      }
+
+      console.log(`[Pay] Processing ${approved.length} approved invoice(s)...`);
+      const results: { invoiceId: string; employeeName: string; amount: number; link: string }[] = [];
+
+      for (const inv of approved) {
+        console.log(`[Pay] Generating link for invoice ${inv.id} (${inv.employee_name} — $${inv.amount})...`);
+        const link = await generatePaymentLink(
+          aztecWallet!,
+          aztecToken!,
+          aztecServerAccount!,
+          inv.amount,
+          `Payment for: ${inv.description}`,
+        );
+        setInvoiceStatus(inv.id, 'paid');
+        results.push({
+          invoiceId: inv.id,
+          employeeName: inv.employee_name ?? 'Unknown',
+          amount: inv.amount,
+          link,
+        });
+        console.log(`[Pay] Invoice ${inv.id} paid.`);
+      }
+
+      console.log(`[Pay] All ${results.length} invoice(s) paid.`);
+      json(res, 200, { results });
+    } catch (err: any) {
+      console.error('[Pay] Payment failed:', err.message);
+      json(res, 500, { error: `Payment failed: ${err.message}` });
+    }
+    return;
+  }
+
   // PUT /api/invoices/:id/approve
   const approveMatch = method === 'PUT' && url.match(/^\/api\/invoices\/([a-f0-9-]+)\/approve$/);
   if (approveMatch) {
@@ -223,6 +332,36 @@ const server = createServer(async (req, res) => {
     }
     setInvoiceStatus(rejectMatch[1], 'rejected');
     json(res, 200, { ok: true, status: 'rejected' });
+    return;
+  }
+
+  // --- Aztec Balance ---
+
+  // GET /api/aztec/balance
+  if (method === 'GET' && url === '/api/aztec/balance') {
+    const user = getAuthUser(req, res);
+    if (!user) return;
+    if (user.role !== 'admin') {
+      json(res, 403, { error: 'Forbidden' });
+      return;
+    }
+    try {
+      const ready = await ensureAztec();
+      if (!ready) {
+        json(res, 503, { error: 'Aztec not configured — run deploy-token first' });
+        return;
+      }
+      const balance = await balancePublic(aztecToken!, aztecServerAccount!, aztecServerAccount!);
+      json(res, 200, {
+        balance: Number(balance) / 1e6,
+        raw: balance.toString(),
+        tokenAddress: aztecToken!.address.toString(),
+        serverAccount: aztecServerAccount!.toString(),
+      });
+    } catch (err: any) {
+      console.error('[Aztec] Balance check failed:', err.message);
+      json(res, 500, { error: 'Failed to fetch Aztec balance' });
+    }
     return;
   }
 

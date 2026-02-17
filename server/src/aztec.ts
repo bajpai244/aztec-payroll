@@ -4,7 +4,7 @@ import { AztecAddress } from "@aztec/aztec.js/addresses";
 import { TestWallet } from "@aztec/test-wallet/server";
 import { getInitialTestAccountsData } from "@aztec/accounts/testing";
 import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/artifacts/Token.js";
-import { AZTEC_NODE_URL } from "./config.js";
+import { AZTEC_NODE_URL, CLAIM_BASE_URL } from "./config.js";
 
 /**
  * Connect to the local Aztec node.
@@ -114,6 +114,43 @@ export async function balancePublic(
   from: AztecAddress
 ): Promise<bigint> {
   return token.methods.balance_of_public(address).simulate({ from });
+}
+
+/**
+ * Generate a claimable payment link (aztec-pay compatible).
+ * Creates an ephemeral account, shields tokens to it, returns the claim URL.
+ */
+export async function generatePaymentLink(
+  wallet: TestWallet,
+  token: TokenContract,
+  serverAccount: AztecAddress,
+  amount: number,
+  message: string,
+): Promise<string> {
+  const DECIMALS = 6;
+  const rawAmount = BigInt(Math.floor(amount * 10 ** DECIMALS));
+
+  // Create ephemeral account
+  const ephemeralSecret = Fr.random();
+  const ephemeralSalt = Fr.random();
+  const ephemeralAccount = await wallet.createSchnorrAccount(ephemeralSecret, ephemeralSalt);
+
+  // Shield tokens to ephemeral account
+  await transferPublicToPrivate(token, serverAccount, ephemeralAccount.address, rawAmount);
+
+  // Encode link data (matches aztec-pay format)
+  const linkData = {
+    secret: ephemeralSecret.toString(),
+    salt: ephemeralSalt.toString(),
+    ephemeralAddress: ephemeralAccount.address.toString(),
+    senderAddress: serverAccount.toString(),
+    amount: amount.toString(),
+    message: message || "",
+    tokenAddress: token.address.toString(),
+  };
+
+  const encoded = Buffer.from(JSON.stringify(linkData)).toString("base64");
+  return `${CLAIM_BASE_URL}/claim?data=${encoded}`;
 }
 
 export { Fr, AztecAddress, TestWallet, TokenContract };
