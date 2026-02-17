@@ -1,7 +1,15 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { admin, logout } from '$lib/stores/auth';
-	import { employees, addEmployee, updateEmployee, removeEmployee, type Employee } from '$lib/stores/employees';
+	import {
+		employees,
+		loading,
+		fetchEmployees,
+		addEmployee,
+		updateEmployee,
+		removeEmployee,
+		type Employee
+	} from '$lib/stores/employees';
 
 	let name = $state('');
 	let email = $state('');
@@ -23,11 +31,16 @@
 		return unsub;
 	});
 
-	function handleAdd(e: Event) {
+	// Load employees on mount
+	$effect(() => {
+		fetchEmployees();
+	});
+
+	async function handleAdd(e: Event) {
 		e.preventDefault();
 		const parsed = parseFloat(salary);
 		if (!name || !email || !role || !salary || isNaN(parsed) || parsed <= 0) return;
-		addEmployee(name, email, role, parsed);
+		await addEmployee(name, email, role, parsed);
 		name = '';
 		email = '';
 		role = '';
@@ -40,18 +53,18 @@
 		editName = emp.name;
 		editEmail = emp.email;
 		editRole = emp.role;
-		editSalary = String(emp.monthlySalary);
+		editSalary = String(emp.monthly_salary);
 	}
 
 	function cancelEdit() {
 		editingId = null;
 	}
 
-	function saveEdit() {
+	async function saveEdit() {
 		if (!editingId) return;
 		const parsed = parseFloat(editSalary);
 		if (!editName || !editEmail || !editRole || isNaN(parsed) || parsed <= 0) return;
-		updateEmployee(editingId, {
+		await updateEmployee(editingId, {
 			name: editName,
 			email: editEmail,
 			role: editRole,
@@ -106,7 +119,11 @@
 			</form>
 		{/if}
 
-		{#if $employees.length === 0}
+		{#if $loading}
+			<div class="empty">
+				<p>Loading...</p>
+			</div>
+		{:else if $employees.length === 0}
 			<div class="empty">
 				<p>No employees yet</p>
 				<p class="empty-sub">Add your first team member to get started</p>
@@ -132,7 +149,7 @@
 									<td><input class="edit-input" type="email" bind:value={editEmail} /></td>
 									<td><input class="edit-input" bind:value={editRole} /></td>
 									<td><input class="edit-input" type="number" min="0" step="0.01" bind:value={editSalary} /></td>
-									<td class="date-cell">{new Date(emp.addedAt).toLocaleDateString()}</td>
+									<td class="date-cell">{new Date(emp.added_at).toLocaleDateString()}</td>
 									<td class="actions-cell">
 										<button class="btn-save" onclick={saveEdit}>Save</button>
 										<button class="btn-cancel" onclick={cancelEdit}>Cancel</button>
@@ -143,8 +160,8 @@
 									<td class="name-cell">{emp.name}</td>
 									<td>{emp.email}</td>
 									<td><span class="role-badge">{emp.role}</span></td>
-									<td class="salary-cell">{formatCurrency(emp.monthlySalary)}</td>
-									<td class="date-cell">{new Date(emp.addedAt).toLocaleDateString()}</td>
+									<td class="salary-cell">{formatCurrency(emp.monthly_salary)}</td>
+									<td class="date-cell">{new Date(emp.added_at).toLocaleDateString()}</td>
 									<td class="actions-cell">
 										<button class="btn-edit" onclick={() => startEdit(emp)}>Edit</button>
 										<button class="btn-remove" onclick={() => removeEmployee(emp.id)}>Remove</button>
@@ -156,7 +173,7 @@
 					<tfoot>
 						<tr>
 							<td colspan="3" class="total-label">Monthly Payroll Total</td>
-							<td class="total-amount">{formatCurrency($employees.reduce((sum, e) => sum + e.monthlySalary, 0))}</td>
+							<td class="total-amount">{formatCurrency($employees.reduce((sum, e) => sum + e.monthly_salary, 0))}</td>
 							<td colspan="2"></td>
 						</tr>
 					</tfoot>

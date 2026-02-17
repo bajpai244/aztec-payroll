@@ -6,12 +6,8 @@ import "@sveltejs/kit/internal/server";
 import "../../../chunks/root.js";
 import "../../../chunks/state.svelte.js";
 import { w as writable } from "../../../chunks/index.js";
-function load() {
-  return [];
-}
-const employees = writable(load());
-employees.subscribe((list) => {
-});
+const employees = writable([]);
+const loading = writable(false);
 function _page($$renderer, $$props) {
   $$renderer.component(($$renderer2) => {
     var $$store_subs;
@@ -33,8 +29,11 @@ function _page($$renderer, $$props) {
       $$renderer2.push("<!--[!-->");
     }
     $$renderer2.push(`<!--]--> `);
-    if (store_get($$store_subs ??= {}, "$employees", employees).length === 0) {
+    if (store_get($$store_subs ??= {}, "$loading", loading)) {
       $$renderer2.push("<!--[-->");
+      $$renderer2.push(`<div class="empty svelte-x1i5gj"><p class="svelte-x1i5gj">Loading...</p></div>`);
+    } else if (store_get($$store_subs ??= {}, "$employees", employees).length === 0) {
+      $$renderer2.push("<!--[1-->");
       $$renderer2.push(`<div class="empty svelte-x1i5gj"><p class="svelte-x1i5gj">No employees yet</p> <p class="empty-sub svelte-x1i5gj">Add your first team member to get started</p></div>`);
     } else {
       $$renderer2.push("<!--[!-->");
@@ -44,14 +43,14 @@ function _page($$renderer, $$props) {
         let emp = each_array[$$index];
         if (editingId === emp.id) {
           $$renderer2.push("<!--[-->");
-          $$renderer2.push(`<tr class="editing-row svelte-x1i5gj"><td class="svelte-x1i5gj"><input class="edit-input svelte-x1i5gj"${attr("value", editName)}/></td><td class="svelte-x1i5gj"><input class="edit-input svelte-x1i5gj" type="email"${attr("value", editEmail)}/></td><td class="svelte-x1i5gj"><input class="edit-input svelte-x1i5gj"${attr("value", editRole)}/></td><td class="svelte-x1i5gj"><input class="edit-input svelte-x1i5gj" type="number" min="0" step="0.01"${attr("value", editSalary)}/></td><td class="date-cell svelte-x1i5gj">${escape_html(new Date(emp.addedAt).toLocaleDateString())}</td><td class="actions-cell svelte-x1i5gj"><button class="btn-save svelte-x1i5gj">Save</button> <button class="btn-cancel svelte-x1i5gj">Cancel</button></td></tr>`);
+          $$renderer2.push(`<tr class="editing-row svelte-x1i5gj"><td class="svelte-x1i5gj"><input class="edit-input svelte-x1i5gj"${attr("value", editName)}/></td><td class="svelte-x1i5gj"><input class="edit-input svelte-x1i5gj" type="email"${attr("value", editEmail)}/></td><td class="svelte-x1i5gj"><input class="edit-input svelte-x1i5gj"${attr("value", editRole)}/></td><td class="svelte-x1i5gj"><input class="edit-input svelte-x1i5gj" type="number" min="0" step="0.01"${attr("value", editSalary)}/></td><td class="date-cell svelte-x1i5gj">${escape_html(new Date(emp.added_at).toLocaleDateString())}</td><td class="actions-cell svelte-x1i5gj"><button class="btn-save svelte-x1i5gj">Save</button> <button class="btn-cancel svelte-x1i5gj">Cancel</button></td></tr>`);
         } else {
           $$renderer2.push("<!--[!-->");
-          $$renderer2.push(`<tr class="svelte-x1i5gj"><td class="name-cell svelte-x1i5gj">${escape_html(emp.name)}</td><td class="svelte-x1i5gj">${escape_html(emp.email)}</td><td class="svelte-x1i5gj"><span class="role-badge svelte-x1i5gj">${escape_html(emp.role)}</span></td><td class="salary-cell svelte-x1i5gj">${escape_html(formatCurrency(emp.monthlySalary))}</td><td class="date-cell svelte-x1i5gj">${escape_html(new Date(emp.addedAt).toLocaleDateString())}</td><td class="actions-cell svelte-x1i5gj"><button class="btn-edit svelte-x1i5gj">Edit</button> <button class="btn-remove svelte-x1i5gj">Remove</button></td></tr>`);
+          $$renderer2.push(`<tr class="svelte-x1i5gj"><td class="name-cell svelte-x1i5gj">${escape_html(emp.name)}</td><td class="svelte-x1i5gj">${escape_html(emp.email)}</td><td class="svelte-x1i5gj"><span class="role-badge svelte-x1i5gj">${escape_html(emp.role)}</span></td><td class="salary-cell svelte-x1i5gj">${escape_html(formatCurrency(emp.monthly_salary))}</td><td class="date-cell svelte-x1i5gj">${escape_html(new Date(emp.added_at).toLocaleDateString())}</td><td class="actions-cell svelte-x1i5gj"><button class="btn-edit svelte-x1i5gj">Edit</button> <button class="btn-remove svelte-x1i5gj">Remove</button></td></tr>`);
         }
         $$renderer2.push(`<!--]-->`);
       }
-      $$renderer2.push(`<!--]--></tbody><tfoot class="svelte-x1i5gj"><tr class="svelte-x1i5gj"><td colspan="3" class="total-label svelte-x1i5gj">Monthly Payroll Total</td><td class="total-amount svelte-x1i5gj">${escape_html(formatCurrency(store_get($$store_subs ??= {}, "$employees", employees).reduce((sum, e) => sum + e.monthlySalary, 0)))}</td><td colspan="2" class="svelte-x1i5gj"></td></tr></tfoot></table></div>`);
+      $$renderer2.push(`<!--]--></tbody><tfoot class="svelte-x1i5gj"><tr class="svelte-x1i5gj"><td colspan="3" class="total-label svelte-x1i5gj">Monthly Payroll Total</td><td class="total-amount svelte-x1i5gj">${escape_html(formatCurrency(store_get($$store_subs ??= {}, "$employees", employees).reduce((sum, e) => sum + e.monthly_salary, 0)))}</td><td colspan="2" class="svelte-x1i5gj"></td></tr></tfoot></table></div>`);
     }
     $$renderer2.push(`<!--]--></main></div>`);
     if ($$store_subs) unsubscribe_stores($$store_subs);

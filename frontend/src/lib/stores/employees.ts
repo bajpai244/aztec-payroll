@@ -1,60 +1,62 @@
 import { writable } from 'svelte/store';
-import { browser } from '$app/environment';
 
 export interface Employee {
 	id: string;
 	name: string;
 	email: string;
 	role: string;
-	monthlySalary: number;
-	addedAt: string;
+	monthly_salary: number;
+	added_at: string;
 }
 
-const STORAGE_KEY = 'aztecpay_employees';
+const API = 'http://localhost:3002/api/employees';
 
-function load(): Employee[] {
-	if (!browser) return [];
-	const raw = localStorage.getItem(STORAGE_KEY);
-	if (!raw) return [];
+export const employees = writable<Employee[]>([]);
+export const loading = writable(false);
+
+export async function fetchEmployees() {
+	loading.set(true);
 	try {
-		return JSON.parse(raw) as Employee[];
-	} catch {
-		return [];
+		const res = await fetch(API);
+		const data = await res.json();
+		employees.set(data);
+	} finally {
+		loading.set(false);
 	}
 }
 
-function persist(list: Employee[]) {
-	if (browser) {
-		localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+export async function addEmployee(name: string, email: string, role: string, monthlySalary: number) {
+	const res = await fetch(API, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ name, email, role, monthly_salary: monthlySalary })
+	});
+	if (res.ok) {
+		const emp = await res.json();
+		employees.update((list) => [emp, ...list]);
 	}
 }
 
-export const employees = writable<Employee[]>(load());
-
-employees.subscribe((list) => {
-	persist(list);
-});
-
-export function addEmployee(name: string, email: string, role: string, monthlySalary: number) {
-	employees.update((list) => [
-		...list,
-		{
-			id: crypto.randomUUID(),
-			name,
-			email,
-			role,
-			monthlySalary,
-			addedAt: new Date().toISOString()
-		}
-	]);
+export async function updateEmployee(id: string, fields: { name: string; email: string; role: string; monthlySalary: number }) {
+	const res = await fetch(`${API}/${id}`, {
+		method: 'PUT',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			name: fields.name,
+			email: fields.email,
+			role: fields.role,
+			monthly_salary: fields.monthlySalary
+		})
+	});
+	if (res.ok) {
+		const updated = await res.json();
+		employees.update((list) => list.map((e) => (e.id === id ? updated : e)));
+	}
 }
 
-export function updateEmployee(id: string, fields: Partial<Omit<Employee, 'id' | 'addedAt'>>) {
-	employees.update((list) =>
-		list.map((e) => (e.id === id ? { ...e, ...fields } : e))
-	);
-}
-
-export function removeEmployee(id: string) {
-	employees.update((list) => list.filter((e) => e.id !== id));
+export async function removeEmployee(id: string) {
+	const res = await fetch(`${API}/${id}`, { method: 'DELETE' });
+	if (res.ok) {
+		employees.update((list) => list.filter((e) => e.id !== id));
+	}
 }
