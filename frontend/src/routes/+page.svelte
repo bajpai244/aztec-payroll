@@ -15,7 +15,7 @@
 		return unsub;
 	});
 
-	function handleLogin(e: Event) {
+	async function handleLogin(e: Event) {
 		e.preventDefault();
 		error = '';
 
@@ -24,7 +24,7 @@
 			return;
 		}
 
-		const err = login(email, password, remember);
+		const err = await login(email, password, remember);
 		if (err) {
 			error = err;
 		} else {

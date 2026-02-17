@@ -5,52 +5,83 @@ export interface Admin {
 	email: string;
 }
 
-interface StoredSession {
-	email: string;
-	loginAt: number;
+const API = 'http://localhost:3002';
+const TOKEN_KEY = 'aztecpay_token';
+
+export const admin = writable<Admin | null>(null);
+export const authLoading = writable(true);
+
+function getStoredToken(): string | null {
+	if (!browser) return null;
+	return localStorage.getItem(TOKEN_KEY) ?? sessionStorage.getItem(TOKEN_KEY);
 }
 
-const ADMIN_EMAIL = 'admin@aztecpay.com';
-const ADMIN_PASSWORD = 'aztec123';
-const STORAGE_KEY = 'aztecpay_session';
-const MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000; // 2 days
+function clearStoredToken(): void {
+	if (!browser) return;
+	localStorage.removeItem(TOKEN_KEY);
+	sessionStorage.removeItem(TOKEN_KEY);
+}
 
-function loadSession(): Admin | null {
-	if (!browser) return null;
-	const raw = localStorage.getItem(STORAGE_KEY) ?? sessionStorage.getItem(STORAGE_KEY);
-	if (!raw) return null;
-	try {
-		const stored: StoredSession = JSON.parse(raw);
-		if (Date.now() - stored.loginAt > MAX_AGE_MS) {
-			localStorage.removeItem(STORAGE_KEY);
-			sessionStorage.removeItem(STORAGE_KEY);
-			return null;
-		}
-		return { email: stored.email };
-	} catch {
-		return null;
+export function getToken(): string {
+	if (!browser) return '';
+	return localStorage.getItem(TOKEN_KEY) ?? sessionStorage.getItem(TOKEN_KEY) ?? '';
+}
+
+// Validate stored token on startup
+if (browser) {
+	const token = getStoredToken();
+	if (token) {
+		fetch(`${API}/auth/me`, {
+			headers: { Authorization: `Bearer ${token}` }
+		})
+			.then((res) => (res.ok ? res.json() : null))
+			.then((data) => {
+				if (data?.email) {
+					admin.set({ email: data.email });
+				} else {
+					clearStoredToken();
+				}
+			})
+			.catch(() => clearStoredToken())
+			.finally(() => authLoading.set(false));
+	} else {
+		authLoading.set(false);
 	}
 }
 
-export const admin = writable<Admin | null>(loadSession());
+export async function login(
+	email: string,
+	password: string,
+	remember: boolean
+): Promise<string | null> {
+	try {
+		const res = await fetch(`${API}/auth/login`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ email, password, remember })
+		});
+		const data = await res.json();
+		if (!res.ok) return data.error ?? 'Login failed';
 
-export function login(email: string, password: string, remember: boolean): string | null {
-	if (email === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
-		const session: StoredSession = { email, loginAt: Date.now() };
-		admin.set({ email });
 		if (browser) {
 			const storage = remember ? localStorage : sessionStorage;
-			storage.setItem(STORAGE_KEY, JSON.stringify(session));
+			storage.setItem(TOKEN_KEY, data.token);
 		}
+		admin.set({ email: data.email });
 		return null;
+	} catch {
+		return 'Server error — please try again';
 	}
-	return 'Invalid email or password';
 }
 
-export function logout() {
+export function logout(): void {
+	const token = getStoredToken();
+	clearStoredToken();
 	admin.set(null);
-	if (browser) {
-		localStorage.removeItem(STORAGE_KEY);
-		sessionStorage.removeItem(STORAGE_KEY);
+	if (token) {
+		fetch(`${API}/auth/logout`, {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${token}` }
+		}).catch(() => {});
 	}
 }
