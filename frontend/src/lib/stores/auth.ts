@@ -1,14 +1,18 @@
 import { writable } from 'svelte/store';
 import { browser } from '$app/environment';
 
-export interface Admin {
+export interface User {
+	id: string;
 	email: string;
+	role: 'admin' | 'employee';
+	name: string;
 }
 
 const API = 'http://localhost:3002';
 const TOKEN_KEY = 'aztecpay_token';
 
-export const admin = writable<Admin | null>(null);
+export const user = writable<User | null>(null);
+export const admin = user; // alias for backward compat
 export const authLoading = writable(true);
 
 function getStoredToken(): string | null {
@@ -36,8 +40,8 @@ if (browser) {
 		})
 			.then((res) => (res.ok ? res.json() : null))
 			.then((data) => {
-				if (data?.email) {
-					admin.set({ email: data.email });
+				if (data?.id) {
+					user.set({ id: data.id, email: data.email, role: data.role, name: data.name });
 				} else {
 					clearStoredToken();
 				}
@@ -67,7 +71,7 @@ export async function login(
 			const storage = remember ? localStorage : sessionStorage;
 			storage.setItem(TOKEN_KEY, data.token);
 		}
-		admin.set({ email: data.email });
+		user.set({ id: data.id, email: data.email, role: data.role, name: data.name });
 		return null;
 	} catch {
 		return 'Server error — please try again';
@@ -77,7 +81,7 @@ export async function login(
 export function logout(): void {
 	const token = getStoredToken();
 	clearStoredToken();
-	admin.set(null);
+	user.set(null);
 	if (token) {
 		fetch(`${API}/auth/logout`, {
 			method: 'POST',

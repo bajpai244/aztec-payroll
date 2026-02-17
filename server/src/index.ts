@@ -1,18 +1,20 @@
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import {
-  getAllEmployees,
-  getEmployeeById,
-  createEmployee,
-  updateEmployee,
-  deleteEmployee,
-  getAdminByEmail,
-  getAdminById,
+  getUserByEmail,
+  getUserById,
+  getEmployeesByOrg,
   verifyPassword,
   createSession,
   getSession,
   deleteSession,
   pruneExpiredSessions,
+  createInvoice,
+  getInvoicesByOrg,
+  getInvoicesByEmployee,
+  getInvoiceById,
+  setInvoiceStatus,
+  type UserRow,
 } from './db.js';
 
 const PORT = 3002;
@@ -39,14 +41,24 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
-function requireAuth(req: IncomingMessage, res: ServerResponse): boolean {
+function getAuthUser(req: IncomingMessage, res: ServerResponse): UserRow | null {
   const authHeader = req.headers['authorization'] ?? '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  if (!token || !getSession(token)) {
+  if (!token) {
     json(res, 401, { error: 'Unauthorized' });
-    return false;
+    return null;
   }
-  return true;
+  const session = getSession(token);
+  if (!session) {
+    json(res, 401, { error: 'Unauthorized' });
+    return null;
+  }
+  const user = getUserById(session.user_id);
+  if (!user) {
+    json(res, 401, { error: 'Unauthorized' });
+    return null;
+  }
+  return user;
 }
 
 const server = createServer(async (req, res) => {
@@ -79,16 +91,16 @@ const server = createServer(async (req, res) => {
         json(res, 400, { error: 'Email and password are required' });
         return;
       }
-      const adminRow = getAdminByEmail(email);
-      if (!adminRow || !verifyPassword(password, adminRow.hash)) {
+      const user = getUserByEmail(email);
+      if (!user || !verifyPassword(password, user.hash)) {
         json(res, 401, { error: 'Invalid email or password' });
         return;
       }
       const token = randomUUID();
       const expiresAt = Date.now() + (remember ? TWO_DAYS_MS : THIRTY_MIN_MS);
-      createSession(token, adminRow.id, expiresAt);
+      createSession(token, user.id, expiresAt);
       pruneExpiredSessions();
-      json(res, 200, { token, email: adminRow.email });
+      json(res, 200, { token, id: user.id, email: user.email, role: user.role, name: user.name });
     } catch {
       json(res, 400, { error: 'Invalid JSON body' });
     }
@@ -117,78 +129,100 @@ const server = createServer(async (req, res) => {
       json(res, 401, { error: 'Session expired or invalid' });
       return;
     }
-    const adminRow = getAdminById(session.admin_id);
-    json(res, 200, { email: adminRow?.email ?? '' });
+    const user = getUserById(session.user_id);
+    if (!user) {
+      json(res, 401, { error: 'User not found' });
+      return;
+    }
+    json(res, 200, { id: user.id, email: user.email, role: user.role, name: user.name });
     return;
   }
 
-  // --- Employee Routes (protected) ---
+  // --- Employee Routes (admin only) ---
 
   // GET /api/employees
   if (method === 'GET' && url === '/api/employees') {
-    if (!requireAuth(req, res)) return;
-    const employees = getAllEmployees();
-    json(res, 200, employees);
+    const user = getAuthUser(req, res);
+    if (!user) return;
+    if (user.role !== 'admin') {
+      json(res, 403, { error: 'Forbidden' });
+      return;
+    }
+    json(res, 200, getEmployeesByOrg(user.org_id));
     return;
   }
 
-  // POST /api/employees
-  if (method === 'POST' && url === '/api/employees') {
-    if (!requireAuth(req, res)) return;
+  // --- Invoice Routes ---
+
+  // GET /api/invoices
+  if (method === 'GET' && url === '/api/invoices') {
+    const user = getAuthUser(req, res);
+    if (!user) return;
+    const invoices = user.role === 'admin'
+      ? getInvoicesByOrg(user.org_id)
+      : getInvoicesByEmployee(user.id);
+    json(res, 200, invoices);
+    return;
+  }
+
+  // POST /api/invoices
+  if (method === 'POST' && url === '/api/invoices') {
+    const user = getAuthUser(req, res);
+    if (!user) return;
+    if (user.role !== 'employee') {
+      json(res, 403, { error: 'Only employees can create invoices' });
+      return;
+    }
     try {
       const body = JSON.parse(await readBody(req));
-      const { name, email, role, monthly_salary } = body;
-      if (!name || !email || !role || typeof monthly_salary !== 'number' || monthly_salary <= 0) {
-        json(res, 400, { error: 'Missing or invalid fields: name, email, role, monthly_salary' });
+      const { amount, description, date } = body;
+      if (!amount || typeof amount !== 'number' || amount <= 0 || !description || !date) {
+        json(res, 400, { error: 'Missing or invalid fields: amount, description, date' });
         return;
       }
-      const employee = createEmployee(randomUUID(), name, email, role, monthly_salary);
-      json(res, 201, employee);
+      const invoice = createInvoice(user.org_id, user.id, amount, description, date);
+      json(res, 201, invoice);
     } catch {
       json(res, 400, { error: 'Invalid JSON body' });
     }
     return;
   }
 
-  // PUT /api/employees/:id
-  const putMatch = method === 'PUT' && url.match(/^\/api\/employees\/([a-f0-9-]+)$/);
-  if (putMatch) {
-    if (!requireAuth(req, res)) return;
-    const id = putMatch[1];
-    const existing = getEmployeeById(id);
-    if (!existing) {
-      json(res, 404, { error: 'Employee not found' });
+  // PUT /api/invoices/:id/approve
+  const approveMatch = method === 'PUT' && url.match(/^\/api\/invoices\/([a-f0-9-]+)\/approve$/);
+  if (approveMatch) {
+    const user = getAuthUser(req, res);
+    if (!user) return;
+    if (user.role !== 'admin') {
+      json(res, 403, { error: 'Forbidden' });
       return;
     }
-    try {
-      const body = JSON.parse(await readBody(req));
-      const name = body.name ?? existing.name;
-      const email = body.email ?? existing.email;
-      const role = body.role ?? existing.role;
-      const monthly_salary = body.monthly_salary ?? existing.monthly_salary;
-      if (typeof monthly_salary !== 'number' || monthly_salary <= 0) {
-        json(res, 400, { error: 'Invalid monthly_salary' });
-        return;
-      }
-      updateEmployee(id, name, email, role, monthly_salary);
-      json(res, 200, { ...existing, name, email, role, monthly_salary });
-    } catch {
-      json(res, 400, { error: 'Invalid JSON body' });
+    const invoice = getInvoiceById(approveMatch[1]);
+    if (!invoice || invoice.org_id !== user.org_id) {
+      json(res, 404, { error: 'Invoice not found' });
+      return;
     }
+    setInvoiceStatus(approveMatch[1], 'approved');
+    json(res, 200, { ok: true, status: 'approved' });
     return;
   }
 
-  // DELETE /api/employees/:id
-  const delMatch = method === 'DELETE' && url.match(/^\/api\/employees\/([a-f0-9-]+)$/);
-  if (delMatch) {
-    if (!requireAuth(req, res)) return;
-    const id = delMatch[1];
-    const deleted = deleteEmployee(id);
-    if (!deleted) {
-      json(res, 404, { error: 'Employee not found' });
+  // PUT /api/invoices/:id/reject
+  const rejectMatch = method === 'PUT' && url.match(/^\/api\/invoices\/([a-f0-9-]+)\/reject$/);
+  if (rejectMatch) {
+    const user = getAuthUser(req, res);
+    if (!user) return;
+    if (user.role !== 'admin') {
+      json(res, 403, { error: 'Forbidden' });
       return;
     }
-    json(res, 200, { ok: true });
+    const invoice = getInvoiceById(rejectMatch[1]);
+    if (!invoice || invoice.org_id !== user.org_id) {
+      json(res, 404, { error: 'Invoice not found' });
+      return;
+    }
+    setInvoiceStatus(rejectMatch[1], 'rejected');
+    json(res, 200, { ok: true, status: 'rejected' });
     return;
   }
 

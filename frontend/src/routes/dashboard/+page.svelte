@@ -1,77 +1,29 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { admin, logout } from '$lib/stores/auth';
+	import { user, logout } from '$lib/stores/auth';
+	import { employees, loading, fetchEmployees } from '$lib/stores/employees';
 	import {
-		employees,
-		loading,
-		fetchEmployees,
-		addEmployee,
-		updateEmployee,
-		removeEmployee,
-		type Employee
-	} from '$lib/stores/employees';
+		invoices,
+		invoiceLoading,
+		fetchInvoices,
+		approveInvoice,
+		rejectInvoice
+	} from '$lib/stores/invoices';
 
-	let name = $state('');
-	let email = $state('');
-	let role = $state('');
-	let salary = $state('');
-	let showForm = $state(false);
-
-	let editingId = $state<string | null>(null);
-	let editName = $state('');
-	let editEmail = $state('');
-	let editRole = $state('');
-	let editSalary = $state('');
-
-	// Redirect if not logged in
+	// Redirect if not logged in or not admin
 	$effect(() => {
-		const unsub = admin.subscribe((val) => {
+		const unsub = user.subscribe((val) => {
 			if (!val) goto('/');
+			else if (val.role !== 'admin') goto('/portal');
 		});
 		return unsub;
 	});
 
-	// Load employees on mount
+	// Load data on mount
 	$effect(() => {
 		fetchEmployees();
+		fetchInvoices();
 	});
-
-	async function handleAdd(e: Event) {
-		e.preventDefault();
-		const parsed = parseFloat(salary);
-		if (!name || !email || !role || !salary || isNaN(parsed) || parsed <= 0) return;
-		await addEmployee(name, email, role, parsed);
-		name = '';
-		email = '';
-		role = '';
-		salary = '';
-		showForm = false;
-	}
-
-	function startEdit(emp: Employee) {
-		editingId = emp.id;
-		editName = emp.name;
-		editEmail = emp.email;
-		editRole = emp.role;
-		editSalary = String(emp.monthly_salary);
-	}
-
-	function cancelEdit() {
-		editingId = null;
-	}
-
-	async function saveEdit() {
-		if (!editingId) return;
-		const parsed = parseFloat(editSalary);
-		if (!editName || !editEmail || !editRole || isNaN(parsed) || parsed <= 0) return;
-		await updateEmployee(editingId, {
-			name: editName,
-			email: editEmail,
-			role: editRole,
-			monthlySalary: parsed
-		});
-		editingId = null;
-	}
 
 	function formatCurrency(amount: number): string {
 		return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
@@ -93,93 +45,101 @@
 			<div class="logo-icon">A</div>
 			<h1>Aztec Pay</h1>
 		</div>
-		<button class="btn-ghost" onclick={handleLogout}>Sign Out</button>
+		<div class="header-right">
+			<span class="user-name">{$user?.name}</span>
+			<button class="btn-ghost" onclick={handleLogout}>Sign Out</button>
+		</div>
 	</header>
 
 	<main>
-		<div class="section-header">
-			<div>
-				<h2>Employees</h2>
-				<p class="count">{$employees.length} team member{$employees.length !== 1 ? 's' : ''}</p>
-			</div>
-			<button class="btn-accent" onclick={() => (showForm = !showForm)}>
-				{showForm ? 'Cancel' : '+ Add Employee'}
-			</button>
-		</div>
-
-		{#if showForm}
-			<form class="add-form" onsubmit={handleAdd}>
-				<div class="form-row">
-					<input placeholder="Full name" bind:value={name} />
-					<input type="email" placeholder="Email address" bind:value={email} />
-					<input placeholder="Role (e.g. Engineer)" bind:value={role} />
-					<input type="number" placeholder="Monthly salary" min="0" step="0.01" bind:value={salary} />
-					<button type="submit" class="btn-accent">Add</button>
+		<!-- Team Members -->
+		<section>
+			<div class="section-header">
+				<div>
+					<h2>Team Members</h2>
+					<p class="count">{$employees.length} employee{$employees.length !== 1 ? 's' : ''}</p>
 				</div>
-			</form>
-		{/if}
+			</div>
 
-		{#if $loading}
-			<div class="empty">
-				<p>Loading...</p>
-			</div>
-		{:else if $employees.length === 0}
-			<div class="empty">
-				<p>No employees yet</p>
-				<p class="empty-sub">Add your first team member to get started</p>
-			</div>
-		{:else}
-			<div class="table-wrap">
-				<table>
-					<thead>
-						<tr>
-							<th>Name</th>
-							<th>Email</th>
-							<th>Role</th>
-							<th>Monthly Salary</th>
-							<th>Added</th>
-							<th></th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each $employees as emp (emp.id)}
-							{#if editingId === emp.id}
-								<tr class="editing-row">
-									<td><input class="edit-input" bind:value={editName} /></td>
-									<td><input class="edit-input" type="email" bind:value={editEmail} /></td>
-									<td><input class="edit-input" bind:value={editRole} /></td>
-									<td><input class="edit-input" type="number" min="0" step="0.01" bind:value={editSalary} /></td>
-									<td class="date-cell">{new Date(emp.added_at).toLocaleDateString()}</td>
-									<td class="actions-cell">
-										<button class="btn-save" onclick={saveEdit}>Save</button>
-										<button class="btn-cancel" onclick={cancelEdit}>Cancel</button>
-									</td>
-								</tr>
-							{:else}
+			{#if $loading}
+				<div class="empty"><p>Loading...</p></div>
+			{:else if $employees.length === 0}
+				<div class="empty">
+					<p>No employees yet</p>
+				</div>
+			{:else}
+				<div class="table-wrap">
+					<table>
+						<thead>
+							<tr>
+								<th>Name</th>
+								<th>Email</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each $employees as emp (emp.id)}
 								<tr>
 									<td class="name-cell">{emp.name}</td>
 									<td>{emp.email}</td>
-									<td><span class="role-badge">{emp.role}</span></td>
-									<td class="salary-cell">{formatCurrency(emp.monthly_salary)}</td>
-									<td class="date-cell">{new Date(emp.added_at).toLocaleDateString()}</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+			{/if}
+		</section>
+
+		<!-- Invoices -->
+		<section>
+			<div class="section-header">
+				<div>
+					<h2>Invoices</h2>
+					<p class="count">{$invoices.length} invoice{$invoices.length !== 1 ? 's' : ''}</p>
+				</div>
+			</div>
+
+			{#if $invoiceLoading}
+				<div class="empty"><p>Loading...</p></div>
+			{:else if $invoices.length === 0}
+				<div class="empty">
+					<p>No invoices submitted yet</p>
+				</div>
+			{:else}
+				<div class="table-wrap">
+					<table>
+						<thead>
+							<tr>
+								<th>Employee</th>
+								<th>Description</th>
+								<th>Amount</th>
+								<th>Date</th>
+								<th>Status</th>
+								<th></th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each $invoices as inv (inv.id)}
+								<tr>
+									<td class="name-cell">{inv.employee_name ?? '—'}</td>
+									<td>{inv.description}</td>
+									<td class="amount-cell">{formatCurrency(inv.amount)}</td>
+									<td class="date-cell">{inv.date}</td>
+									<td>
+										<span class="status-badge status-{inv.status}">{inv.status}</span>
+									</td>
 									<td class="actions-cell">
-										<button class="btn-edit" onclick={() => startEdit(emp)}>Edit</button>
-										<button class="btn-remove" onclick={() => removeEmployee(emp.id)}>Remove</button>
+										{#if inv.status === 'pending'}
+											<button class="btn-approve" onclick={() => approveInvoice(inv.id)}>Approve</button>
+											<button class="btn-reject" onclick={() => rejectInvoice(inv.id)}>Reject</button>
+										{/if}
 									</td>
 								</tr>
-							{/if}
-						{/each}
-					</tbody>
-					<tfoot>
-						<tr>
-							<td colspan="3" class="total-label">Monthly Payroll Total</td>
-							<td class="total-amount">{formatCurrency($employees.reduce((sum, e) => sum + e.monthly_salary, 0))}</td>
-							<td colspan="2"></td>
-						</tr>
-					</tfoot>
-				</table>
-			</div>
-		{/if}
+							{/each}
+						</tbody>
+					</table>
+				</div>
+			{/if}
+		</section>
 	</main>
 </div>
 
@@ -203,6 +163,17 @@
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
+	}
+
+	.header-right {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+	}
+
+	.user-name {
+		color: var(--text-muted);
+		font-size: 0.85rem;
 	}
 
 	.logo-icon {
@@ -242,11 +213,15 @@
 		padding: 2rem;
 	}
 
+	section {
+		margin-bottom: 2.5rem;
+	}
+
 	.section-header {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		margin-bottom: 1.5rem;
+		margin-bottom: 1rem;
 	}
 
 	h2 {
@@ -260,40 +235,9 @@
 		margin-top: 0.2rem;
 	}
 
-	.btn-accent {
-		background: var(--accent);
-		color: white;
-	}
-
-	.btn-accent:hover {
-		background: var(--accent-hover);
-	}
-
-	.add-form {
-		background: var(--bg-card);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		padding: 1rem;
-		margin-bottom: 1.5rem;
-	}
-
-	.form-row {
-		display: flex;
-		gap: 0.75rem;
-		align-items: center;
-	}
-
-	.form-row input {
-		flex: 1;
-	}
-
-	.form-row button {
-		flex-shrink: 0;
-	}
-
 	.empty {
 		text-align: center;
-		padding: 4rem 1rem;
+		padding: 3rem 1rem;
 		color: var(--text-muted);
 	}
 
@@ -301,11 +245,6 @@
 		font-size: 1rem;
 		font-weight: 500;
 		color: var(--text);
-	}
-
-	.empty-sub {
-		font-size: 0.85rem;
-		margin-top: 0.4rem;
 	}
 
 	.table-wrap {
@@ -345,41 +284,37 @@
 		font-weight: 500;
 	}
 
+	.amount-cell {
+		font-variant-numeric: tabular-nums;
+		color: var(--success);
+		font-weight: 500;
+	}
+
 	.date-cell {
 		color: var(--text-muted);
 	}
 
-	.role-badge {
-		background: rgba(108, 92, 231, 0.15);
-		color: var(--accent);
+	.status-badge {
 		padding: 0.2rem 0.6rem;
 		border-radius: 99px;
 		font-size: 0.75rem;
 		font-weight: 500;
+		text-transform: capitalize;
 	}
 
-	.salary-cell {
-		font-variant-numeric: tabular-nums;
-		color: var(--success);
-		font-weight: 500;
+	.status-pending {
+		background: rgba(243, 186, 47, 0.15);
+		color: #f3ba2f;
 	}
 
-	tfoot td {
-		border-top: 1px solid var(--border);
-		border-bottom: none;
-		padding: 0.85rem 1rem;
-		font-size: 0.875rem;
+	.status-approved {
+		background: rgba(46, 213, 115, 0.15);
+		color: #2ed573;
 	}
 
-	.total-label {
-		font-weight: 600;
-		text-align: right;
-	}
-
-	.total-amount {
-		font-weight: 700;
-		color: var(--success);
-		font-variant-numeric: tabular-nums;
+	.status-rejected {
+		background: rgba(231, 76, 92, 0.15);
+		color: var(--danger);
 	}
 
 	.actions-cell {
@@ -388,66 +323,35 @@
 		align-items: center;
 	}
 
-	.btn-edit {
-		background: transparent;
-		color: var(--text-muted);
-		font-size: 0.8rem;
+	.btn-approve {
+		background: rgba(46, 213, 115, 0.15);
+		color: #2ed573;
+		font-size: 0.75rem;
 		padding: 0.3rem 0.6rem;
+		border: none;
+		border-radius: var(--radius);
+		cursor: pointer;
 	}
 
-	.btn-edit:hover {
-		color: var(--accent);
+	.btn-approve:hover {
+		background: rgba(46, 213, 115, 0.25);
 	}
 
-	.btn-remove {
-		background: transparent;
-		color: var(--text-muted);
-		font-size: 0.8rem;
-		padding: 0.3rem 0.6rem;
-	}
-
-	.btn-remove:hover {
+	.btn-reject {
+		background: rgba(231, 76, 92, 0.15);
 		color: var(--danger);
-	}
-
-	.editing-row {
-		background: rgba(108, 92, 231, 0.05);
-	}
-
-	.edit-input {
-		width: 100%;
-		padding: 0.4rem 0.6rem;
-		font-size: 0.8rem;
-	}
-
-	.btn-save {
-		background: var(--accent);
-		color: white;
 		font-size: 0.75rem;
 		padding: 0.3rem 0.6rem;
+		border: none;
+		border-radius: var(--radius);
+		cursor: pointer;
 	}
 
-	.btn-save:hover {
-		background: var(--accent-hover);
-	}
-
-	.btn-cancel {
-		background: transparent;
-		color: var(--text-muted);
-		font-size: 0.75rem;
-		padding: 0.3rem 0.6rem;
-		border: 1px solid var(--border);
-	}
-
-	.btn-cancel:hover {
-		color: var(--text);
+	.btn-reject:hover {
+		background: rgba(231, 76, 92, 0.25);
 	}
 
 	@media (max-width: 640px) {
-		.form-row {
-			flex-direction: column;
-		}
-
 		main {
 			padding: 1rem;
 		}

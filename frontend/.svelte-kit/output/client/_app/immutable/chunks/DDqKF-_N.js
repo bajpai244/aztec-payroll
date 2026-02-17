@@ -1,0 +1,1 @@
+import{y as u,i as o,z as _,h as t,C as g,A as a,x as l,w as d,B as p,D as m}from"./Bx-B67tZ.js";function E(n,r){let s=null,y=t;var i;if(t){s=p;for(var e=m(document.head);e!==null&&(e.nodeType!==g||e.data!==n);)e=a(e);if(e===null)l(!1);else{var f=a(e);e.remove(),d(f)}}t||(i=document.head.appendChild(u()));try{o(()=>r(i),_)}finally{y&&(l(!0),d(s))}}export{E as h};

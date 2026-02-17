@@ -1,19 +1,29 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { admin, login } from '$lib/stores/auth';
+	import { user, login } from '$lib/stores/auth';
 
+	let tab = $state<'admin' | 'employee'>('admin');
 	let email = $state('');
 	let password = $state('');
 	let remember = $state(false);
 	let error = $state('');
 
-	// If already logged in, go straight to dashboard
+	// If already logged in, redirect based on role
 	$effect(() => {
-		const unsub = admin.subscribe((val) => {
-			if (val) goto('/dashboard');
+		const unsub = user.subscribe((val) => {
+			if (val) {
+				goto(val.role === 'admin' ? '/dashboard' : '/portal');
+			}
 		});
 		return unsub;
 	});
+
+	function switchTab(t: 'admin' | 'employee') {
+		tab = t;
+		email = '';
+		password = '';
+		error = '';
+	}
 
 	async function handleLogin(e: Event) {
 		e.preventDefault();
@@ -27,9 +37,18 @@
 		const err = await login(email, password, remember);
 		if (err) {
 			error = err;
-		} else {
-			goto('/dashboard');
+			return;
 		}
+
+		// Verify role matches selected tab
+		const unsub = user.subscribe((val) => {
+			if (val && val.role !== tab) {
+				error = `This account is not an ${tab}. Please use the ${val.role === 'admin' ? 'Admin' : 'Employee'} tab.`;
+				// Logout since wrong tab
+				import('$lib/stores/auth').then((m) => m.logout());
+			}
+		});
+		unsub();
 	}
 </script>
 
@@ -45,13 +64,22 @@
 			<p class="subtitle">Privacy-focused payroll</p>
 		</div>
 
+		<div class="tabs">
+			<button class="tab" class:active={tab === 'admin'} onclick={() => switchTab('admin')}>
+				Admin
+			</button>
+			<button class="tab" class:active={tab === 'employee'} onclick={() => switchTab('employee')}>
+				Employee
+			</button>
+		</div>
+
 		<form onsubmit={handleLogin}>
 			<div class="field">
 				<label for="email">Email</label>
 				<input
 					id="email"
 					type="email"
-					placeholder="admin@aztecpay.com"
+					placeholder={tab === 'admin' ? 'admin@aztecpay.com' : 'john@aztecpay.com'}
 					bind:value={email}
 				/>
 			</div>
@@ -75,7 +103,9 @@
 				<div class="error">{error}</div>
 			{/if}
 
-			<button type="submit" class="btn-primary">Sign In</button>
+			<button type="submit" class="btn-primary">
+				Sign In as {tab === 'admin' ? 'Admin' : 'Employee'}
+			</button>
 		</form>
 	</div>
 </div>
@@ -100,7 +130,7 @@
 
 	.logo {
 		text-align: center;
-		margin-bottom: 2rem;
+		margin-bottom: 1.5rem;
 	}
 
 	.logo-icon {
@@ -126,6 +156,41 @@
 		color: var(--text-muted);
 		font-size: 0.875rem;
 		margin-top: 0.25rem;
+	}
+
+	.tabs {
+		display: flex;
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		overflow: hidden;
+		margin-bottom: 1.5rem;
+	}
+
+	.tab {
+		flex: 1;
+		padding: 0.6rem;
+		font-size: 0.85rem;
+		font-weight: 500;
+		background: transparent;
+		color: var(--text-muted);
+		border: none;
+		border-radius: 0;
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.tab:first-child {
+		border-right: 1px solid var(--border);
+	}
+
+	.tab.active {
+		background: var(--accent);
+		color: white;
+	}
+
+	.tab:not(.active):hover {
+		color: var(--text);
+		background: rgba(108, 92, 231, 0.08);
 	}
 
 	.field {

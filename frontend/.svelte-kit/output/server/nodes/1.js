@@ -3,6 +3,6 @@
 export const index = 1;
 let component_cache;
 export const component = async () => component_cache ??= (await import('../entries/fallbacks/error.svelte.js')).default;
-export const imports = ["_app/immutable/nodes/1.Bu7g4qL3.js","_app/immutable/chunks/CGtsQDKP.js","_app/immutable/chunks/COHwgKtc.js","_app/immutable/chunks/bxb7wxmc.js","_app/immutable/chunks/C2mibcZq.js","_app/immutable/chunks/DQ8csu95.js"];
+export const imports = ["_app/immutable/nodes/1.DXaaG_VB.js","_app/immutable/chunks/DdlYGBJL.js","_app/immutable/chunks/Bx-B67tZ.js","_app/immutable/chunks/DXR8V6w1.js","_app/immutable/chunks/5dS5Dv9O.js","_app/immutable/chunks/Y2-bXk9u.js"];
 export const stylesheets = [];
 export const fonts = [];

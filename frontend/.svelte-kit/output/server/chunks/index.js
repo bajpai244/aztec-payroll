@@ -1,4 +1,4 @@
-import { n as noop, c as safe_not_equal } from "./index2.js";
+import { n as noop, f as safe_not_equal } from "./index2.js";
 import "clsx";
 const subscriber_queue = [];
 function readable(value, start) {

@@ -21,6 +21,11 @@ Thumbs.db
 # Aztec deployment state
 deployment.json
 
+# SQLite database files
+*.db
+*.db-shm
+*.db-wal
+
 # Vite
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
