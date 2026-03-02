@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git -C /Users/harshbajpai/Desktop/Projects/aztec-projects/aztec-payroll log --oneline -10)",
+      "WebFetch(domain:docs.aztec.network)",
+      "Bash(npm view:*)",
+      "Bash(npm install:*)",
+      "Bash(ls:*)",
+      "Bash(npm run:*)",
+      "Bash(node:*)"
+    ]
+  }
+}

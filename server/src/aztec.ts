@@ -1,9 +1,12 @@
 import { createAztecNodeClient, type AztecNode } from "@aztec/aztec.js/node";
 import { Fr } from "@aztec/aztec.js/fields";
 import { AztecAddress } from "@aztec/aztec.js/addresses";
-import { TestWallet } from "@aztec/test-wallet/server";
+import { EmbeddedWallet } from "@aztec/wallets/embedded";
 import { getInitialTestAccountsData } from "@aztec/accounts/testing";
-import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/artifacts/Token.js";
+import {
+  TokenContract,
+  TokenContractArtifact,
+} from "@defi-wonderland/aztec-standards/artifacts/src/artifacts/Token.js";
 import { AZTEC_NODE_URL, CLAIM_BASE_URL } from "./config.js";
 
 /**
@@ -12,25 +15,30 @@ import { AZTEC_NODE_URL, CLAIM_BASE_URL } from "./config.js";
 export async function connectToNode(): Promise<AztecNode> {
   const node = createAztecNodeClient(AZTEC_NODE_URL);
   const info = await node.getNodeInfo();
-  console.log(`Connected to Aztec node v${info.nodeVersion} (chain ${info.chainId})`);
+  console.log(
+    `Connected to Aztec node v${info.nodeVersion} (chain ${info.chainId})`
+  );
   return node;
 }
 
 /**
- * Create a TestWallet using the sandbox's built-in test accounts.
+ * Create a EmbeddedWallet using the sandbox's built-in test accounts.
  * Returns the wallet and the first account address (used as the "server" account).
  */
 export async function getServerWallet(node: AztecNode): Promise<{
-  wallet: TestWallet;
+  wallet: EmbeddedWallet;
   serverAccount: AztecAddress;
   accounts: AztecAddress[];
 }> {
-  const wallet = await TestWallet.create(node, { proverEnabled: false });
+  const wallet = await EmbeddedWallet.create(node, { pxeOptions: { proverEnabled: false } });
   const accountsData = await getInitialTestAccountsData();
   const accounts: AztecAddress[] = [];
 
   for (const accData of accountsData.slice(0, 3)) {
-    const account = await wallet.createSchnorrAccount(accData.secret, accData.salt);
+    const account = await wallet.createSchnorrAccount(
+      accData.secret,
+      accData.salt
+    );
     accounts.push(account.address);
   }
 
@@ -41,7 +49,7 @@ export async function getServerWallet(node: AztecNode): Promise<{
  * Deploy a new token contract (USDC) with the given admin as minter.
  */
 export async function deployToken(
-  wallet: TestWallet,
+  wallet: EmbeddedWallet,
   admin: AztecAddress,
   name = "USDC",
   symbol = "USDC",
@@ -53,10 +61,8 @@ export async function deployToken(
     symbol,
     decimals,
     admin, // minter
-    admin  // upgrade_authority
-  )
-    .send({ from: admin })
-    .deployed();
+    admin // upgrade_authority
+  ).send({ from: admin });
   return token;
 }
 
@@ -66,7 +72,7 @@ export async function deployToken(
  * so that private function calls (e.g. transfer_public_to_private) work.
  */
 export async function loadToken(
-  wallet: TestWallet,
+  wallet: EmbeddedWallet,
   tokenAddress: AztecAddress
 ): Promise<TokenContract> {
   const node = createAztecNodeClient(AZTEC_NODE_URL);
@@ -87,7 +93,7 @@ export async function mintPublic(
   to: AztecAddress,
   amount: bigint
 ): Promise<void> {
-  await token.methods.mint_to_public(to, amount).send({ from: minter }).wait();
+  await token.methods.mint_to_public(to, amount).send({ from: minter });
 }
 
 /**
@@ -101,8 +107,7 @@ export async function transferPublicToPrivate(
 ): Promise<void> {
   await token.methods
     .transfer_public_to_private(from, to, amount, 0n)
-    .send({ from })
-    .wait();
+    .send({ from });
 }
 
 /**
@@ -121,11 +126,11 @@ export async function balancePublic(
  * Creates an ephemeral account, shields tokens to it, returns the claim URL.
  */
 export async function generatePaymentLink(
-  wallet: TestWallet,
+  wallet: EmbeddedWallet,
   token: TokenContract,
   serverAccount: AztecAddress,
   amount: number,
-  message: string,
+  message: string
 ): Promise<string> {
   const DECIMALS = 6;
   const rawAmount = BigInt(Math.floor(amount * 10 ** DECIMALS));
@@ -133,10 +138,18 @@ export async function generatePaymentLink(
   // Create ephemeral account
   const ephemeralSecret = Fr.random();
   const ephemeralSalt = Fr.random();
-  const ephemeralAccount = await wallet.createSchnorrAccount(ephemeralSecret, ephemeralSalt);
+  const ephemeralAccount = await wallet.createSchnorrAccount(
+    ephemeralSecret,
+    ephemeralSalt
+  );
 
   // Shield tokens to ephemeral account
-  await transferPublicToPrivate(token, serverAccount, ephemeralAccount.address, rawAmount);
+  await transferPublicToPrivate(
+    token,
+    serverAccount,
+    ephemeralAccount.address,
+    rawAmount
+  );
 
   // Encode link data (matches aztec-pay format)
   const linkData = {
@@ -153,4 +166,4 @@ export async function generatePaymentLink(
   return `${CLAIM_BASE_URL}/claim?data=${encoded}`;
 }
 
-export { Fr, AztecAddress, TestWallet, TokenContract };
+export { Fr, AztecAddress, EmbeddedWallet, TokenContract };

@@ -27,7 +27,7 @@ import {
   balancePublic,
   generatePaymentLink,
   AztecAddress,
-  type TestWallet,
+  type EmbeddedWallet,
   type TokenContract,
 } from './aztec.js';
 
@@ -36,7 +36,7 @@ const DEPLOYMENT_PATH = path.resolve(__dirname, '..', 'deployment.json');
 
 // --- Lazy Aztec connection (initialized on first balance request) ---
 
-let aztecWallet: TestWallet | null = null;
+let aztecWallet: EmbeddedWallet | null = null;
 let aztecToken: TokenContract | null = null;
 let aztecServerAccount: AztecAddress | null = null;
 let aztecInitPromise: Promise<void> | null = null;
